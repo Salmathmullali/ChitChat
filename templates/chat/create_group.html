@@ -1,0 +1,1 @@
+{% extends 'base.html' %}{% block content %}<h2>Create group</h2><form method='post'>{% csrf_token %}Name: <input name='name'><br>Participants:<br>{% for u in users %}<label><input type='checkbox' name='participants' value='{{ u.id }}'> {{ u.username }}</label><br>{% endfor %}<button>Create</button></form>{% endblock %}

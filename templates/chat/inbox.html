@@ -1,0 +1,35 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="container">
+  <aside class="sidebar">
+    <h3>Contacts</h3>
+    <ul>
+      {% for u in users %}
+        <li>{{ u.username }} - <a href="/create_private/{{ u.id }}/">Chat</a> - <a href="/block/{{ u.id }}/">Block</a></li>
+      {% endfor %}
+    </ul>
+    <a class="btn" href="/create_group/">Create group</a>
+  </aside>
+
+  <section class="main">
+    <h2>Your Chats</h2>
+    <ul>
+      {% for t in threads %}
+        <li>
+          <a href="/thread/{{ t.id }}/">
+            {% if t.name %}
+              {{ t.name }}
+            {% else %}
+              {% for p in t.participants.all %}
+                {% if not forloop.first %}, {% endif %}{{ p.username }}
+              {% endfor %}
+            {% endif %}
+          </a>
+        </li>
+      {% empty %}
+        <li>No chats yet</li>
+      {% endfor %}
+    </ul>
+  </section>
+</div>
+{% endblock %}

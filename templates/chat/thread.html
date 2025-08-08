@@ -1,0 +1,239 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block content %}
+
+<style>
+  .thread-container {
+    max-width: 700px;
+    margin: 20px auto;
+    border: 1px solid #ccc;
+    border-radius: 8px;
+    display: flex;
+    flex-direction: column;
+    height: 80vh;
+  }
+  .thread-header {
+    display: flex;
+    align-items: center;
+    padding: 10px 15px;
+    border-bottom: 1px solid #ddd;
+    background-color: #075e54;
+    color: white;
+  }
+  .thread-header img.profile-pic {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    margin-right: 12px;
+    object-fit: cover;
+  }
+  .thread-header h2 {
+    font-size: 20px;
+    margin: 0;
+  }
+  .chat-log {
+    flex: 1;
+    overflow-y: auto;
+    padding: 15px;
+    background-color: #ece5dd;
+  }
+  .msg {
+    max-width: 70%;
+    margin-bottom: 12px;
+    padding: 10px 14px;
+    border-radius: 7px;
+    position: relative;
+    clear: both;
+    font-size: 14px;
+  }
+  .msg.me {
+    background-color: #dcf8c6;
+    float: right;
+    text-align: right;
+  }
+  .msg.other {
+    background-color: white;
+    float: left;
+    text-align: left;
+  }
+  .msg .timestamp {
+    font-size: 10px;
+    color: #999;
+    margin-top: 4px;
+  }
+  .composer {
+    padding: 10px 15px;
+    border-top: 1px solid #ddd;
+    display: flex;
+    gap: 10px;
+    background: white;
+  }
+  .composer input[type="text"],
+  .composer input[type="datetime-local"] {
+    flex: 1;
+    padding: 8px 12px;
+    border-radius: 20px;
+    border: 1px solid #ccc;
+    font-size: 14px;
+  }
+  .composer input[type="file"] {
+    width: 120px;
+  }
+  .composer button {
+    background-color: #25d366;
+    border: none;
+    color: white;
+    padding: 10px 18px;
+    border-radius: 20px;
+    cursor: pointer;
+    font-weight: bold;
+  }
+</style>
+
+<div class="thread-container">
+
+  <header class="thread-header">
+    {% comment %}
+      Show other participant only (exclude current user)
+    {% endcomment %}
+    {% for other_user in thread.participants.all %}
+      {% if other_user != user %}
+        {% if other_user.profile_pic %}
+          <img class="profile-pic" src="{{ other_user.profile_pic.url }}" alt="{{ other_user.username }} profile" />
+        {% else %}
+          <img class="profile-pic" src="{% static 'default-avatar.png' %}" alt="Default avatar" />
+        {% endif %}
+        <h2>{{ other_user.username }}</h2>
+      {% endif %}
+    {% endfor %}
+  </header>
+
+  <div id="chat-log" class="chat-log">
+    {% for m in messages %}
+      <div class="msg {% if m.user == user %}me{% else %}other{% endif %}" data-id="{{ m.id }}">
+        {% if m.deleted_for_everyone %}
+          <em>This message was deleted</em>
+        {% else %}
+          {% if m.message_type == 'image' or m.message_type == 'file' %}
+            <a href="{{ m.file.url }}" target="_blank">
+              <img src="{{ m.file.url }}" alt="Sent file" style="max-width:150px; border-radius:8px;" />
+            </a>
+          {% else %}
+            {{ m.content|linebreaksbr }}
+          {% endif %}
+        {% endif %}
+        <div class="timestamp">{{ m.timestamp|date:"H:i" }}</div>
+
+        {% if m.user == user and not m.deleted_for_everyone %}
+          <div class="actions" style="margin-top: 5px;">
+            <button class="edit" data-id="{{ m.id }}">Edit</button>
+            <button class="delete-me" data-id="{{ m.id }}">Delete for me</button>
+            <button class="delete-everyone" data-id="{{ m.id }}">Delete for everyone</button>
+          </div>
+        {% endif %}
+      </div>
+    {% empty %}
+      <p>No messages yet.</p>
+    {% endfor %}
+  </div>
+
+  <div class="composer">
+    <input id="msg" type="text" placeholder="Type a message" autocomplete="off" />
+    <input id="file" type="file" />
+    <input id="delete_at" type="datetime-local" title="Schedule delete (optional)" />
+    <button id="send">Send</button>
+  </div>
+</div>
+
+<script>
+  const threadId = '{{ thread.id }}';
+  const socket = new WebSocket('ws://' + window.location.host + '/ws/chat/' + threadId + '/');
+
+  socket.onmessage = e => {
+    const data = JSON.parse(e.data);
+    if (data.event === 'new_message') {
+      const m = data.message;
+      const el = document.createElement('div');
+      el.className = 'msg ' + (m.user == '{{ user.username }}' ? 'me' : 'other');
+      el.dataset.id = m.id;
+      let contentHtml = '';
+      if (m.deleted_for_everyone) {
+        contentHtml = '<em>This message was deleted</em>';
+      } else if (m.message_type === 'image' || m.message_type === 'file') {
+        contentHtml = `<a href="${m.file_url}" target="_blank"><img src="${m.file_url}" style="max-width:150px; border-radius:8px;" /></a>`;
+      } else {
+        contentHtml = m.content.replace(/\n/g, '<br>');
+      }
+      el.innerHTML = contentHtml + `<div class="timestamp">${m.timestamp}</div>`;
+      if (m.user == '{{ user.username }}' && !m.deleted_for_everyone) {
+        el.innerHTML += `<div class="actions" style="margin-top:5px;">
+          <button class="edit" data-id="${m.id}">Edit</button>
+          <button class="delete-me" data-id="${m.id}">Delete for me</button>
+          <button class="delete-everyone" data-id="${m.id}">Delete for everyone</button>
+        </div>`;
+      }
+      document.getElementById('chat-log').appendChild(el);
+      // Scroll to bottom
+      document.getElementById('chat-log').scrollTop = document.getElementById('chat-log').scrollHeight;
+    }
+    // You can add handlers for edit_message and delete_message events similarly
+  };
+
+  document.getElementById('send').onclick = async () => {
+    const msgInput = document.getElementById('msg');
+    const fileInput = document.getElementById('file');
+    const deleteAtInput = document.getElementById('delete_at');
+
+    if (fileInput.files.length > 0) {
+      const fd = new FormData();
+      fd.append('file', fileInput.files[0]);
+      const res = await fetch('/upload/', {
+        method: 'POST',
+        body: fd,
+        credentials: 'same-origin'
+      });
+      const json = await res.json();
+      socket.send(JSON.stringify({
+        action: 'send_message',
+        content: json.url,
+        message_type: 'file',
+        delete_at: deleteAtInput.value || null
+      }));
+    } else {
+      socket.send(JSON.stringify({
+        action: 'send_message',
+        content: msgInput.value,
+        message_type: 'text',
+        delete_at: deleteAtInput.value || null
+      }));
+    }
+    msgInput.value = '';
+    fileInput.value = '';
+    deleteAtInput.value = '';
+
+    // Scroll to bottom
+    document.getElementById('chat-log').scrollTop = document.getElementById('chat-log').scrollHeight;
+  };
+
+  document.getElementById('chat-log').addEventListener('click', async (e) => {
+    const target = e.target;
+    if (target.classList.contains('delete-me') || target.classList.contains('delete-everyone') || target.classList.contains('edit')) {
+      const id = target.getAttribute('data-id');
+      if (target.classList.contains('delete-me')) {
+        socket.send(JSON.stringify({ action: 'delete_message', message_id: id, mode: 'for_me' }));
+        target.closest('.msg').remove();
+      } else if (target.classList.contains('delete-everyone')) {
+        socket.send(JSON.stringify({ action: 'delete_message', message_id: id, mode: 'for_everyone' }));
+      } else if (target.classList.contains('edit')) {
+        const newContent = prompt('Edit message:');
+        if (newContent !== null) {
+          socket.send(JSON.stringify({ action: 'edit_message', message_id: id, new_content: newContent }));
+        }
+      }
+    }
+  });
+</script>
+
+{% endblock %}
+
+
